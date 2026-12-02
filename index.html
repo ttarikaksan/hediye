@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Karakterlerden Çiçek 🌸</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; background: #02030a; overflow: hidden; font-family: Georgia, serif; color: #fff; }
+canvas { position: fixed; inset: 0; display: block; }
+
+.heading, .footer {
+    position: fixed; left: 0; width: 100%; text-align: center; padding: 0 14px;
+    opacity: 0; pointer-events: none; z-index: 5;
+}
+.heading { top: 4%; }
+.heading h1 { font-weight: normal; font-size: clamp(22px, 4.5vw, 40px); color: #ffd8e8; text-shadow: 0 0 22px #ff4e9b; }
+.heading p { margin-top: 10px; font-size: 12px; letter-spacing: 4px; color: #cdbfe0; }
+.footer { bottom: 3.5%; }
+.footer h2 { font-weight: normal; font-size: clamp(17px, 3.6vw, 28px); color: #ffd7e7; text-shadow: 0 0 20px #ff4e9b; }
+.footer p { margin-top: 8px; font-size: 13px; color: #cdbfe0; }
+
+.replay {
+    position: fixed; bottom: 16px; right: 16px; z-index: 10;
+    padding: 10px 16px; border: 1px solid #ffb9d8; border-radius: 30px;
+    background: #ffffff14; color: #fff; font-size: 13px; cursor: pointer;
+}
+.replay:hover { background: #ff5b9b44; }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div class="heading" id="heading">
+    <h1>Sana Özel Bir Çiçek 🌸</h1>
+    <p>KARAKTERLERDEN ÖRÜLÜ</p>
+</div>
+<div class="footer" id="footer">
+    <h2>Senin için açtı bu çiçek 🌺</h2>
+    <p>Çünkü bazı güzellikler kelimelerle anlatılmaz...</p>
+</div>
+
+<button class="replay" onclick="replay()">↻ Tekrar izle</button>
+
+<script>
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const off = document.createElement("canvas");
+const o = off.getContext("2d", { willReadFrequently: true });
+const headingEl = document.getElementById("heading");
+const footerEl = document.getElementById("footer");
+
+let W, H, cw, ch, cols, rows, dpr, R;
+
+function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    cv.width = W * dpr;
+    cv.height = H * dpr;
+    cv.style.width = W + "px";
+    cv.style.height = H + "px";
+
+    cw = Math.min(9, Math.max(4.5, W / 110));
+    ch = cw * 1.7;
+    cols = Math.ceil(W / cw);
+    rows = Math.ceil(H / ch);
+    off.width = cols;
+    off.height = rows;
+
+    R = Math.min(W * 0.4, H * 0.2);
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* ---------- yardımcılar ---------- */
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeOutBack = x => { x = clamp(x); return 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2); };
+const easeOutCubic = x => 1 - Math.pow(1 - clamp(x), 3);
+const hash = (i, j) => { const s = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return s - Math.floor(s); };
+
+/* ---------- çiçek katmanları ---------- */
+const LAYERS = [
+    { n: 12, len: 1.00, wid: 0.30, off: 0,    c1: "#6d0a3d", c2: "#ff4f9d", delay: 0.00 },
+    { n: 10, len: 0.80, wid: 0.28, off: 0.31, c1: "#9a1158", c2: "#ff7fba", delay: 0.10 },
+    { n: 8,  len: 0.58, wid: 0.26, off: 0,    c1: "#d62d82", c2: "#ffa8d0", delay: 0.20 },
+    { n: 6,  len: 0.36, wid: 0.22, off: 0.52, c1: "#ff6aa8", c2: "#ffe0ee", delay: 0.30 }
+];
+
+const TB = 0.35;                 // patlama zamanı (sn)
+let t0 = performance.now();
+let sparks = [];
+
+function makeSparks() {
+    sparks = [];
+    const cols = ["#ff5c9c", "#ffd1e6", "#fff1a6", "#ff9ed0", "#ffffff"];
+    for (let i = 0; i < 90; i++) {
+        sparks.push({
+            a: Math.random() * Math.PI * 2,
+            v: (0.3 + Math.random() * 1.0) * Math.max(W, H) * 0.9,
+            r: 4 + Math.random() * 6,
+            c: cols[i % cols.length]
+        });
+    }
+}
+makeSparks();
+
+/* kar / yıldız parçacıkları */
+const snow = [];
+for (let i = 0; i < 140; i++) {
+    snow.push({ x: Math.random(), y: Math.random(), v: 0.01 + Math.random() * 0.03, ph: Math.random() * 6.28, big: Math.random() < 0.25 });
+}
+
+/* ---------- çizim parçaları ---------- */
+function drawPetal(cx, cy, ang, len, wid, c1, c2) {
+    o.save();
+    o.translate(cx, cy);
+    o.rotate(ang);
+    const g = o.createLinearGradient(0, 0, len, 0);
+    g.addColorStop(0, c1);
+    g.addColorStop(1, c2);
+    o.fillStyle = g;
+    o.beginPath();
+    o.moveTo(0, 0);
+    o.bezierCurveTo(len * 0.25, -wid, len * 0.8, -wid * 0.8, len, 0);
+    o.bezierCurveTo(len * 0.8, wid * 0.8, len * 0.25, wid, 0, 0);
+    o.fill();
+    o.restore();
+}
+
+function drawLeaf(px, py, ang, len, wid) {
+    o.save();
+    o.translate(px, py);
+    o.rotate(ang);
+    const g = o.createLinearGradient(0, 0, len, 0);
+    g.addColorStop(0, "#1f6b3b");
+    g.addColorStop(1, "#8cf08a");
+    o.fillStyle = g;
+    o.beginPath();
+    o.moveTo(0, 0);
+    o.bezierCurveTo(len * 0.3, -wid, len * 0.75, -wid * 0.9, len, 0);
+    o.bezierCurveTo(len * 0.75, wid * 0.9, len * 0.3, wid, 0, 0);
+    o.fill();
+    o.restore();
+}
+
+function scene(t) {
+    const cx0 = W / 2, cy0 = H * 0.5;               // ekranın ortası (patlama noktası)
+    const gy = H * 0.84;                            // zemin
+    const hx = W / 2;
+    const hy = cy0 + (H * 0.34 - cy0) * easeOutCubic((t - TB) / 1.2);   // çiçek başı: ortadan yukarı çıkar
+
+    /* zemin (gümüşi kar/ay ışığı tabanı) */
+    const gp = clamp(t / 0.8);
+    const rx = Math.min(W * 0.42, R * 2.4), ry = Math.max(H * 0.045, 18);
+    o.save();
+    o.globalAlpha = gp;
+    const gg = o.createRadialGradient(cx0, gy, 5, cx0, gy, rx);
+    gg.addColorStop(0, "#f2f6ff");
+    gg.addColorStop(1, "#8793ab");
+    o.fillStyle = gg;
+    o.beginPath();
+    o.ellipse(W / 2, gy + ry * 0.4, rx, ry, 0, 0, Math.PI * 2);
+    o.fill();
+    o.restore();
+
+    /* tomurcuk (patlamadan önce) */
+    if (t < TB) {
+        const k = t / TB;
+        const r = R * 0.14 * (0.3 + k) * (1 + 0.15 * Math.sin(t * 40));
+        const g = o.createRadialGradient(cx0, cy0, 0, cx0, cy0, r);
+        g.addColorStop(0, "#ffffff");
+        g.addColorStop(1, "#ff5c9c");
+        o.fillStyle = g;
+        o.beginPath();
+        o.arc(cx0, cy0, r, 0, Math.PI * 2);
+        o.fill();
+        return;
+    }
+
+    /* gövde */
+    const sw = R * 0.075;
+    const C = { x: hx + R * 0.3, y: (hy + gy) / 2 };
+    const sg = o.createLinearGradient(0, hy, 0, gy);
+    sg.addColorStop(0, "#9be88f");
+    sg.addColorStop(1, "#1d6a3a");
+    o.strokeStyle = sg;
+    o.lineWidth = sw * clamp((t - TB) / 0.4);
+    o.lineCap = "round";
+    o.beginPath();
+    o.moveTo(hx, hy);
+    o.quadraticCurveTo(C.x, C.y, W / 2, gy);
+    o.stroke();
+
+    /* yapraklar */
+    [[0.55, -1, 1.7], [0.75, 1, 1.95]].forEach(([f, side, st]) => {
+        const p = easeOutBack((t - st) / 0.7);
+        if (p <= 0) return;
+        const px = (1 - f) * (1 - f) * hx + 2 * f * (1 - f) * C.x + f * f * (W / 2);
+        const py = (1 - f) * (1 - f) * hy + 2 * f * (1 - f) * C.y + f * f * gy;
+        const ang = side < 0 ? -Math.PI + 0.55 : -0.55;
+        drawLeaf(px, py, ang, R * 0.75 * p, R * 0.2 * p);
+    });
+
+    /* çiçek yaprakları: patlayarak açılır */
+    const pulse = 1 + 0.015 * Math.sin(t * 2.2);
+    LAYERS.forEach((L, k) => {
+        for (let i = 0; i < L.n; i++) {
+            const lp = (t - TB - L.delay - i * 0.012) / 0.75;
+            if (lp <= 0) continue;
+            const s = easeOutBack(lp);
+            const base = L.off + i * (Math.PI * 2 / L.n);
+            const spin = (1 - clamp(lp)) * 2.2;
+            const sway = Math.sin(t * 1.3 + k) * 0.012;
+            drawPetal(hx, hy, base + spin + sway, R * L.len * s * pulse, R * L.wid * s * pulse, L.c1, L.c2);
+        }
+    });
+
+    /* çiçek merkezi */
+    const cp = easeOutBack((t - TB - 0.5) / 0.5);
+    if (cp > 0) {
+        const cr = R * 0.13 * cp;
+        const g = o.createRadialGradient(hx - cr * 0.3, hy - cr * 0.3, 0, hx, hy, cr);
+        g.addColorStop(0, "#fff6b8");
+        g.addColorStop(0.7, "#f0a030");
+        g.addColorStop(1, "#c4631a");
+        o.fillStyle = g;
+        o.beginPath();
+        o.arc(hx, hy, cr, 0, Math.PI * 2);
+        o.fill();
+    }
+
+    /* patlama: flaş + şok dalgası + kıvılcımlar */
+    const s = t - TB;
+    if (s < 0.3) {
+        o.fillStyle = "rgba(255,255,255," + (1 - s / 0.3) + ")";
+        o.beginPath();
+        o.arc(cx0, cy0, R * 0.9 * (0.4 + s * 3), 0, Math.PI * 2);
+        o.fill();
+    }
+    if (s < 1.1) {
+        o.strokeStyle = "rgba(255,170,215," + (1 - s / 1.1) + ")";
+        o.lineWidth = Math.max(6, R * 0.06);
+        o.beginPath();
+        o.arc(cx0, cy0, s * Math.max(W, H) * 0.7, 0, Math.PI * 2);
+        o.stroke();
+    }
+    if (s < 1.0) {
+        o.strokeStyle = "rgba(255,255,255," + (0.8 * (1 - s / 1.0)) + ")";
+        o.lineWidth = Math.max(4, R * 0.03);
+        o.beginPath();
+        o.arc(cx0, cy0, Math.max(0, s - 0.12) * Math.max(W, H) * 0.7, 0, Math.PI * 2);
+        o.stroke();
+    }
+    if (s < 1.7) {
+        const k = 2.2, g = H * 0.3;
+        sparks.forEach(sp => {
+            const d = (1 - Math.exp(-k * s)) / k;
+            const x = cx0 + Math.cos(sp.a) * sp.v * d;
+            const y = cy0 + Math.sin(sp.a) * sp.v * d + 0.5 * g * s * s;
+            const a = 1 - s / 1.7;
+            o.globalAlpha = clamp(a);
+            o.fillStyle = sp.c;
+            o.beginPath();
+            o.arc(x, y, sp.r * (0.4 + a * 0.6), 0, Math.PI * 2);
+            o.fill();
+        });
+        o.globalAlpha = 1;
+    }
+}
+
+/* ---------- karakter dönüşümü ---------- */
+const RAMP = ".,:;+*#%@&";
+
+function render(now) {
+    const t = (now - t0) / 1000;
+
+    /* sahneyi küçük tuvale çiz */
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(0, 0, cols, rows);
+    o.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+    scene(t);
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    const data = o.getImageData(0, 0, cols, rows).data;
+
+    /* ana tuval */
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#02030a";
+    ctx.fillRect(0, 0, W, H);
+    ctx.font = (ch * 0.95) + "px 'Courier New', monospace";
+    ctx.textBaseline = "top";
+
+    /* kar / yıldızlar */
+    snow.forEach(p => {
+        p.y += p.v * 0.016;
+        if (p.y > 1) { p.y = 0; p.x = Math.random(); }
+        const tw = 0.5 + 0.5 * Math.sin(now / 400 + p.ph);
+        ctx.fillStyle = "rgba(255,255,255," + (0.25 + 0.65 * tw) + ")";
+        ctx.fillText(p.big ? "*" : ".", p.x * W, p.y * H);
+    });
+
+    /* çiçek karakterleri */
+    for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++) {
+            const idx = (j * cols + i) * 4;
+            const a = data[idx + 3];
+            if (a < 70) continue;
+            const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+            const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
+            const h = hash(i, j);
+            const flick = 0.82 + 0.3 * h + 0.06 * Math.sin(now / 300 + h * 20);
+            let ci = Math.floor((0.25 + 0.75 * lum) * (0.85 + 0.3 * h) * 10);
+            ci = clamp(ci, 0, 9);
+            ctx.fillStyle = "rgb(" + Math.min(255, r * flick | 0) + "," + Math.min(255, g * flick | 0) + "," + Math.min(255, b * flick | 0) + ")";
+            ctx.fillText(RAMP[ci], i * cw, j * ch);
+        }
+    }
+
+    headingEl.style.opacity = clamp((t - 1.6) / 1.0);
+    footerEl.style.opacity = clamp((t - 2.8) / 1.2);
+
+    requestAnimationFrame(render);
+}
+
+function replay() {
+    makeSparks();
+    t0 = performance.now();
+}
+
+requestAnimationFrame(render);
+</script>
+
+</body>
+</html>
