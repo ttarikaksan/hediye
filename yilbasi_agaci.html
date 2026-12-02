@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Karakterlerden Yılbaşı Ağacı 🎄</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; background: #02030a; overflow: hidden; font-family: Georgia, serif; color: #fff; }
+canvas { position: fixed; inset: 0; display: block; }
+
+.heading {
+    position: fixed; left: 0; width: 100%; text-align: center; padding: 0 14px;
+    opacity: 0; pointer-events: none; z-index: 5;
+}
+.heading { top: 3.5%; }
+.heading h1 { font-weight: normal; font-size: clamp(22px, 4.5vw, 40px); color: #ffe9a8; text-shadow: 0 0 22px #ff9d2e; }
+
+.replay {
+    position: fixed; bottom: 16px; right: 16px; z-index: 10;
+    padding: 10px 16px; border: 1px solid #ffd98a; border-radius: 30px;
+    background: #ffffff14; color: #fff; font-size: 13px; cursor: pointer;
+}
+.replay:hover { background: #ffb34744; }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div class="heading" id="heading">
+    <h1>Yeni Yılda Tüm Dileklerin Gerçek Olsun 🎄</h1>
+</div>
+
+<button class="replay" onclick="replay()">↻ Tekrar izle</button>
+
+<script>
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+const off = document.createElement("canvas");
+const o = off.getContext("2d", { willReadFrequently: true });
+const headingEl = document.getElementById("heading");
+
+let W, H, cw, ch, cols, rows, dpr;
+
+function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    cv.width = W * dpr;
+    cv.height = H * dpr;
+    cv.style.width = W + "px";
+    cv.style.height = H + "px";
+
+    cw = Math.min(9, Math.max(4.5, W / 110));
+    ch = cw * 1.7;
+    cols = Math.ceil(W / cw);
+    rows = Math.ceil(H / ch);
+    off.width = cols;
+    off.height = rows;
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* ---------- yardımcılar ---------- */
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeOutBack = x => { x = clamp(x); return 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2); };
+const hash = (i, j) => { const s = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return s - Math.floor(s); };
+
+const TB = 0.35;                   // patlama zamanı
+let t0 = performance.now();
+let lastNow = t0;
+let sparks = [];
+
+function makeSparks() {
+    sparks = [];
+    const cl = ["#ff2a2a", "#2eff6a", "#ffd21f", "#ffffff", "#3d9bff", "#ff6ad5"];
+    for (let i = 0; i < 100; i++) {
+        sparks.push({
+            a: Math.random() * Math.PI * 2,
+            v: (0.3 + Math.random() * 1.0) * Math.max(W, H) * 0.9,
+            r: 4 + Math.random() * 6,
+            c: cl[i % cl.length]
+        });
+    }
+}
+makeSparks();
+
+/* kar taneleri */
+const snow = [];
+for (let i = 0; i < 220; i++) {
+    snow.push({ x: Math.random(), y: Math.random(), v: 0.04 + Math.random() * 0.1, ph: Math.random() * 6.28, big: Math.random() < 0.3 });
+}
+
+/* ---------- çizim parçaları ---------- */
+function tierGeo(i, treeH, gy) {
+    const yb = gy - treeH * 0.06 - i * treeH * 0.165;
+    const yt = yb - treeH * 0.34;
+    const hw = treeH * 0.46 * (1 - i * 0.15);
+    return { yb, yt, hw };
+}
+
+function drawTier(cx, g, p) {
+    const { yb, yt, hw } = g;
+    o.save();
+    o.translate(cx, yb);
+    o.scale(p, p);
+    o.translate(-cx, -yb);
+
+    const grad = o.createLinearGradient(0, yt, 0, yb + hw * 0.2);
+    grad.addColorStop(0, "#5bff85");
+    grad.addColorStop(0.5, "#14c455");
+    grad.addColorStop(1, "#067a33");
+    o.fillStyle = grad;
+
+    const m = 4;
+    const step = (2 * hw) / m;
+    o.beginPath();
+    o.moveTo(cx, yt);
+    o.lineTo(cx + hw, yb);
+    for (let k = 0; k < m; k++) {
+        const x0 = cx + hw - k * step;
+        const x1 = x0 - step;
+        o.quadraticCurveTo((x0 + x1) / 2, yb + hw * 0.24, x1, yb);
+    }
+    o.closePath();
+    o.fill();
+
+    /* alt kenar gölgesi */
+    o.strokeStyle = "#04642a";
+    o.lineWidth = Math.max(3, hw * 0.05);
+    o.beginPath();
+    o.moveTo(cx + hw, yb);
+    for (let k = 0; k < m; k++) {
+        const x0 = cx + hw - k * step;
+        const x1 = x0 - step;
+        o.quadraticCurveTo((x0 + x1) / 2, yb + hw * 0.24, x1, yb);
+    }
+    o.stroke();
+    o.restore();
+}
+
+function drawStar(x, y, R, rot) {
+    o.save();
+    o.translate(x, y);
+    o.rotate(rot);
+    const g = o.createRadialGradient(0, 0, 0, 0, 0, R);
+    g.addColorStop(0, "#fff9c2");
+    g.addColorStop(1, "#ffb400");
+    o.fillStyle = g;
+    o.beginPath();
+    for (let k = 0; k < 10; k++) {
+        const r = k % 2 === 0 ? R : R * 0.45;
+        const a = -Math.PI / 2 + k * Math.PI / 5;
+        o.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    o.closePath();
+    o.fill();
+    o.restore();
+}
+
+function drawBox(x, yb, w, h, c1, c2, rib, p) {
+    o.save();
+    o.translate(x, yb);
+    o.scale(p, p);
+    o.translate(-x, -yb);
+
+    const g = o.createLinearGradient(0, yb - h, 0, yb);
+    g.addColorStop(0, c1);
+    g.addColorStop(1, c2);
+    o.fillStyle = g;
+    o.fillRect(x - w / 2, yb - h, w, h);
+
+    /* kapak */
+    o.fillStyle = c1;
+    o.fillRect(x - w * 0.54, yb - h, w * 1.08, h * 0.24);
+
+    /* kurdele */
+    o.fillStyle = rib;
+    o.fillRect(x - w * 0.09, yb - h, w * 0.18, h);
+    o.fillRect(x - w / 2, yb - h * 0.55, w, h * 0.16);
+
+    /* fiyonk */
+    o.beginPath();
+    o.ellipse(x - w * 0.14, yb - h * 1.1, w * 0.15, w * 0.1, -0.5, 0, Math.PI * 2);
+    o.ellipse(x + w * 0.14, yb - h * 1.1, w * 0.15, w * 0.1, 0.5, 0, Math.PI * 2);
+    o.fill();
+    o.restore();
+}
+
+function scene(t) {
+    const cx = W / 2, cy0 = H * 0.5;
+    const gy = H * 0.83;
+    const treeH = Math.min(H * 0.52, W * 0.95);
+
+    /* zemin: gümüşi kar tabanı */
+    const gp = clamp(t / 0.8);
+    const rx = Math.min(W * 0.46, treeH * 0.8), ry = Math.max(H * 0.05, 20);
+    o.save();
+    o.globalAlpha = gp;
+    const gg = o.createRadialGradient(cx, gy, 5, cx, gy, rx);
+    gg.addColorStop(0, "#ffffff");
+    gg.addColorStop(0.6, "#cfd9ee");
+    gg.addColorStop(1, "#8a98b8");
+    o.fillStyle = gg;
+    o.beginPath();
+    o.ellipse(cx, gy + ry * 0.35, rx, ry, 0, 0, Math.PI * 2);
+    o.fill();
+    o.restore();
+
+    /* patlamadan önce tomurcuk */
+    if (t < TB) {
+        const k = t / TB;
+        const r = treeH * 0.05 * (0.3 + k) * (1 + 0.15 * Math.sin(t * 40));
+        const g = o.createRadialGradient(cx, cy0, 0, cx, cy0, r);
+        g.addColorStop(0, "#ffffff");
+        g.addColorStop(1, "#ffd21f");
+        o.fillStyle = g;
+        o.beginPath();
+        o.arc(cx, cy0, r, 0, Math.PI * 2);
+        o.fill();
+        return;
+    }
+
+    /* ağaç katmanları: alttan üste patlayarak büyür */
+    const geos = [];
+    for (let i = 0; i < 5; i++) geos.push(tierGeo(i, treeH, gy));
+
+    for (let i = 0; i < 5; i++) {
+        const p = easeOutBack((t - TB - 0.1 - i * 0.28) / 0.6);
+        if (p > 0) drawTier(cx, geos[i], p);
+    }
+
+    /* kırmızı süs kurdeleleri */
+    for (let i = 0; i < 4; i++) {
+        const st = 2.4 + i * 0.25;
+        const a = clamp((t - st) / 0.5);
+        if (a <= 0) continue;
+        const { yb, yt, hw } = geos[i];
+        const y = yb - (yb - yt) * 0.25;
+        const half = hw * 0.75 * 0.92;
+        o.save();
+        o.globalAlpha = a;
+        o.strokeStyle = "#ff2a2a";
+        o.lineCap = "round";
+        o.lineWidth = Math.max(4, treeH * 0.03) * a;
+        o.beginPath();
+        o.moveTo(cx - half, y);
+        o.quadraticCurveTo(cx, y + hw * 0.4, cx + half, y);
+        o.stroke();
+        o.restore();
+    }
+
+    /* renkli toplar */
+    if (t > 3.0) {
+        const balls = ["#ff2a2a", "#ffd21f", "#3d8bff", "#ff4fd8", "#ffffff"];
+        for (let i = 0; i < 4; i++) {
+            const { yb, yt, hw } = geos[i];
+            for (let k = 0; k < 3; k++) {
+                const fy = 0.4 + 0.5 * hash(i + 1, k + 3);
+                const y = yt + (yb - yt) * fy;
+                const mh = hw * fy * 0.8;
+                const x = cx + (hash(k + 7, i + 2) * 2 - 1) * mh;
+                const tw = 0.6 + 0.4 * Math.sin(t * 3 + i * 2 + k);
+                o.globalAlpha = tw;
+                o.fillStyle = balls[(i * 3 + k) % balls.length];
+                o.beginPath();
+                o.arc(x, y, Math.max(4, treeH * 0.022), 0, Math.PI * 2);
+                o.fill();
+            }
+        }
+        o.globalAlpha = 1;
+    }
+
+    /* yıldız */
+    const sp = easeOutBack((t - TB - 1.7) / 0.5);
+    const s2 = t - (TB + 1.7);
+    if (s2 > 0 && sp > 0) {
+        const topY = geos[4].yt - treeH * 0.02;
+        const R = treeH * 0.085 * sp;
+        drawStar(cx, topY, R, Math.sin(t * 1.5) * 0.12);
+        if (s2 < 0.8) {
+            o.strokeStyle = "rgba(255,226,120," + (1 - s2 / 0.8) + ")";
+            o.lineWidth = Math.max(4, treeH * 0.02);
+            o.beginPath();
+            o.arc(cx, topY, s2 * H * 0.5, 0, Math.PI * 2);
+            o.stroke();
+        }
+    }
+
+    /* hediyeler */
+    const g0 = geos[0];
+    const bs = treeH * 0.17;
+    const pr = easeOutBack((t - 3.2) / 0.5);
+    const pb = easeOutBack((t - 3.45) / 0.5);
+    const pg = easeOutBack((t - 3.7) / 0.5);
+    if (pr > 0) drawBox(cx + g0.hw * 0.78, gy + ry * 0.55, bs * 1.35, bs * 1.35, "#ff2a2a", "#a80f0f", "#ffd21f", pr);
+    if (pb > 0) drawBox(cx + g0.hw * 0.28, gy + ry * 0.95, bs * 1.1,  bs * 1.1,  "#2f7dff", "#0f3fb0", "#ffd21f", pb);
+    if (pg > 0) drawBox(cx - g0.hw * 0.72, gy + ry * 0.6,  bs * 1.0,  bs * 1.0,  "#ffd21f", "#d97a00", "#ff2a2a", pg);
+
+    /* patlama: flaş + şok dalgası + kıvılcımlar */
+    const s = t - TB;
+    if (s < 0.3) {
+        o.fillStyle = "rgba(255,255,255," + (1 - s / 0.3) + ")";
+        o.beginPath();
+        o.arc(cx, cy0, treeH * 0.2 * (0.4 + s * 3), 0, Math.PI * 2);
+        o.fill();
+    }
+    if (s < 1.1) {
+        o.strokeStyle = "rgba(255,226,140," + (1 - s / 1.1) + ")";
+        o.lineWidth = Math.max(6, treeH * 0.025);
+        o.beginPath();
+        o.arc(cx, cy0, s * Math.max(W, H) * 0.7, 0, Math.PI * 2);
+        o.stroke();
+    }
+    if (s < 1.7) {
+        const k = 2.2, g = H * 0.3;
+        sparks.forEach(sp2 => {
+            const d = (1 - Math.exp(-k * s)) / k;
+            const x = cx + Math.cos(sp2.a) * sp2.v * d;
+            const y = cy0 + Math.sin(sp2.a) * sp2.v * d + 0.5 * g * s * s;
+            const a = 1 - s / 1.7;
+            o.globalAlpha = clamp(a);
+            o.fillStyle = sp2.c;
+            o.beginPath();
+            o.arc(x, y, sp2.r * (0.4 + a * 0.6), 0, Math.PI * 2);
+            o.fill();
+        });
+        o.globalAlpha = 1;
+    }
+}
+
+/* ---------- karakter dönüşümü ---------- */
+const RAMP = ".,:;+*#%@&";
+
+function render(now) {
+    requestAnimationFrame(render);   // bir karede hata olsa bile animasyon durmasın
+    const t = Math.max(0, (now - t0) / 1000);
+    const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+    lastNow = now;
+
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(0, 0, cols, rows);
+    o.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+    try { scene(t); } catch (e) { console.error(e); }
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.globalAlpha = 1;
+    const data = o.getImageData(0, 0, cols, rows).data;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#02030a";
+    ctx.fillRect(0, 0, W, H);
+    ctx.font = (ch * 0.95) + "px 'Courier New', monospace";
+    ctx.textBaseline = "top";
+
+    /* yağan kar */
+    snow.forEach(p => {
+        p.y += p.v * dt;
+        p.x += Math.sin(now / 1200 + p.ph) * 0.0002;
+        if (p.y > 1) { p.y = -0.02; p.x = Math.random(); }
+        const tw = 0.5 + 0.5 * Math.sin(now / 400 + p.ph);
+        ctx.fillStyle = "rgba(255,255,255," + (0.35 + 0.6 * tw) + ")";
+        ctx.fillText(p.big ? "*" : ".", p.x * W, p.y * H);
+    });
+
+    /* ağaç karakterleri */
+    for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++) {
+            const idx = (j * cols + i) * 4;
+            const a = data[idx + 3];
+            if (a < 70) continue;
+            const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+            const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
+            const h = hash(i, j);
+            const flick = 1.0 + 0.25 * h + 0.08 * Math.sin(now / 300 + h * 20);
+            let ci = Math.floor((0.35 + 0.65 * lum) * (0.85 + 0.3 * h) * 10);
+            ci = clamp(ci, 0, 9);
+            const mx = (r + g + b) / 3, sat = 1.3;
+            const vr = clamp((mx + (r - mx) * sat) * flick, 0, 255) | 0;
+            const vg = clamp((mx + (g - mx) * sat) * flick, 0, 255) | 0;
+            const vb = clamp((mx + (b - mx) * sat) * flick, 0, 255) | 0;
+            ctx.fillStyle = "rgb(" + vr + "," + vg + "," + vb + ")";
+            ctx.fillText(RAMP[ci], i * cw, j * ch);
+        }
+    }
+
+    headingEl.style.opacity = clamp((t - 2.2) / 1.0);
+}
+
+function replay() {
+    makeSparks();
+    t0 = performance.now();
+}
+
+requestAnimationFrame(render);
+</script>
+
+</body>
+</html>
